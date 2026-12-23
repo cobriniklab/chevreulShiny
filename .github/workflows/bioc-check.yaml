@@ -51,7 +51,10 @@ jobs:
               error_on = "error", check_dir = "check")
       - name: BiocCheck
         shell: Rscript {0}
-        run: BiocCheck::BiocCheck(dir("check", "tar.gz$", full.names = TRUE), `no-check-bioc-help` = TRUE)
+        run: |
+          result <- BiocCheck::BiocCheck(dir("check", "tar.gz$", full.names = TRUE),
+              `no-check-bioc-help` = TRUE)
+          if (length(result$error) > 0) stop("BiocCheck found errors")
       - uses: actions/upload-artifact@v4
         if: always()
         with:
