@@ -34,16 +34,36 @@ jobs:
       - name: Install dependencies
         shell: Rscript {0}
         run: |
-          options(Ncpus = 4L, warn = 1)
-          BiocManager::install(c("remotes", "rcmdcheck", "BiocCheck"), ask = FALSE, update = FALSE)
+          # CRAN downloads sometimes fail part way, so use Posit's mirror and retry
+          options(Ncpus = 4L, warn = 1, timeout = 600,
+              repos = c(CRAN = "https://packagemanager.posit.co/cran/latest"))
+          missing_from <- function(pkgs) pkgs[!nzchar(vapply(pkgs,
+              function(pkg) system.file(package = pkg), character(1)))]
+          install_until <- function(pkgs, step, tries = 4L) {
+              for (i in seq_len(tries)) {
+                  try(step(missing_from(pkgs)))
+                  left <- missing_from(pkgs)
+                  if (length(left) == 0L) break
+                  message("Attempt ", i, ", still missing: ", toString(left))
+                  if (i < tries) Sys.sleep(30)
+              }
+              left
+          }
+          left <- install_until(c("remotes", "rcmdcheck", "BiocCheck"),
+              function(pkgs) BiocManager::install(pkgs, ask = FALSE, update = FALSE))
+          if (length(left) > 0L) stop("Could not install ", toString(left))
           # chevreul packages come from the same branch, not the last build
           for (pkg in c("chevreulProcess", "chevreulPlot")) {
-              remotes::install_github(
-                  paste0("cobriniklab/", pkg, "@", Sys.getenv("SOURCE_BRANCH")),
-                  repos = BiocManager::repositories(), upgrade = "never")
+              left <- install_until(pkg, function(pkgs) remotes::install_github(
+                  paste0("cobriniklab/", pkgs, "@", Sys.getenv("SOURCE_BRANCH")),
+                  repos = BiocManager::repositories(), upgrade = "never"))
+              if (length(left) > 0L) stop("Could not install ", left)
           }
-          remotes::install_deps(dependencies = TRUE, upgrade = "never",
-              repos = BiocManager::repositories())
+          deps <- remotes::dev_package_deps(dependencies = TRUE,
+              repos = BiocManager::repositories())$package
+          install_until(deps, function(pkgs) remotes::install_deps(
+              dependencies = TRUE, upgrade = "never",
+              repos = BiocManager::repositories()))
       - name: R CMD check
         shell: Rscript {0}
         run: |
